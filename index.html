@@ -2,185 +2,167 @@
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>本格・ヒカマーズ検定</title>
+    <title>X風 ステッカー貼り付けツール</title>
     <style>
-        :root {
-            --primary-color: #ff0000;
-            --bg-color: #f9f9f9;
-            --card-bg: #ffffff;
-        }
-        body { font-family: 'Helvetica Neue', Arial, sans-serif; background-color: var(--bg-color); color: #333; margin: 0; padding: 20px; display: flex; justify-content: center; }
-        .container { max-width: 600px; width: 100%; background: var(--card-bg); padding: 30px; border-radius: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); text-align: center; }
-        h1 { color: var(--primary-color); font-size: 2rem; margin-bottom: 10px; }
-        .hidden { display: none; }
-        .btn { background: var(--primary-color); color: white; border: none; padding: 12px 25px; border-radius: 50px; cursor: pointer; font-size: 1rem; transition: 0.3s; margin-top: 10px; }
-        .btn:hover { opacity: 0.8; transform: scale(1.05); }
-        select, input { padding: 10px; width: 80%; margin: 10px 0; border-radius: 5px; border: 1px solid #ccc; }
-        .quiz-option { display: block; width: 100%; padding: 15px; margin: 10px 0; background: #eee; border-radius: 8px; cursor: pointer; transition: background 0.2s; }
-        .quiz-option:hover { background: #ddd; }
-        #result-display { font-size: 1.5rem; font-weight: bold; margin: 20px 0; }
+        body { font-family: sans-serif; text-align: center; background: #f0f0f0; margin: 20px; }
+        #canvas { border: 2px solid #333; background: white; max-width: 100%; cursor: crosshair; }
+        .controls { margin: 15px 0; }
+        button, input { margin: 5px; padding: 8px 12px; font-size: 16px; }
+        .stickers { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 15px; }
+        .sticker-btn { width: 60px; height: 60px; cursor: pointer; border: 2px solid #ddd; border-radius: 8px; }
+        .sticker-btn:hover { border-color: #007bff; }
     </style>
 </head>
 <body>
-
-<div class="container">
-    <h1>😎 ヒカマーズ検定</h1>
-    <p>〜 伝説のマニアを目指せ 〜</p>
-    <hr>
-
-    <div id="setup-screen">
-        <input type="text" id="username" placeholder="名前を入力してください" required>
-        <p>挑戦する級を選択：</p>
-        <select id="grade-select">
-            <option value="10">10級 (入門)</option>
-            <option value="9">9級</option>
-            <option value="8">8級</option>
-            <option value="7">7級</option>
-            <option value="6">6級 (中級者)</option>
-            <option value="5">5級</option>
-            <option value="4">4級</option>
-            <option value="3">3級 (上級者)</option>
-            <option value="2">2級</option>
-            <option value="1">1級 (神)</option>
-        </select>
-        <br>
-        <button class="btn" onclick="startQuiz()">検定開始！</button>
+    <h1>Xのステッカー機能 代替ツール</h1>
+    
+    <div class="controls">
+        <input type="file" id="upload" accept="image/*">
+        <button onclick="clearStickers()">ステッカーをすべてクリア</button>
+        <button onclick="downloadImage()">画像をダウンロード (PNG)</button>
     </div>
 
-    <div id="quiz-screen" class="hidden">
-        <h3 id="current-grade-display"></h3>
-        <p id="question-text">問題文がここに表示されます</p>
-        <div id="options-container"></div>
-        <p>進行度: <span id="progress">0</span> / 5</p>
+    <canvas id="canvas" width="800" height="600"></canvas>
+
+    <div class="stickers">
+        <img src="https://via.placeholder.com/60?text=😎" class="sticker-btn" onclick="addSticker(this.src)" alt="サングラス">
+        <img src="https://via.placeholder.com/60?text=❤️" class="sticker-btn" onclick="addSticker(this.src)" alt="ハート">
+        <img src="https://via.placeholder.com/60?text=🔥" class="sticker-btn" onclick="addSticker(this.src)" alt="炎">
+        <img src="https://via.placeholder.com/60?text=🐱" class="sticker-btn" onclick="addSticker(this.src)" alt="猫">
+        <img src="https://via.placeholder.com/60?text=⭐" class="sticker-btn" onclick="addSticker(this.src)" alt="星">
+        <!-- 好きなステッカー画像のURLを追加できます -->
     </div>
 
-    <div id="result-screen" class="hidden">
-        <div id="result-display"></div>
-        <p id="result-detail"></p>
-        <button class="btn" onclick="location.reload()">トップに戻る</button>
-    </div>
-</div>
+    <p>使い方：<br>
+    1. 写真をアップロード<br>
+    2. 下の絵文字をクリックしてステッカーを追加<br>
+    3. ステッカーをドラッグして移動<br>
+    4. 完成したらダウンロード！</p>
 
-<script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-    import { getFirestore, collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        let backgroundImage = null;
+        let stickers = []; // {img, x, y, width, height}
+        let selectedSticker = null;
+        let isDragging = false;
+        let offsetX = 0, offsetY = 0;
 
-    // あなたのFirebase設定
-    const firebaseConfig = {
-        apiKey: "AIzaSyCwhHspaG94goiCIjVj3h-Un5pBK3JTjMU",
-        authDomain: "soulkin-aa3b7.firebaseapp.com",
-        projectId: "soulkin-aa3b7",
-        storageBucket: "soulkin-aa3b7.firebasestorage.app",
-        messagingSenderId: "358331064206",
-        appId: "1:358331064206:web:d7760ea0919259418a4edf"
-    };
-
-    const app = initializeApp(firebaseConfig);
-    const db = getFirestore(app);
-
-    // 問題データ (サンプル)
-    const questions = {
-        default: [
-            { q: "ヒカキンさんのトレードマークは？", a: ["メガネ", "サングラス", "仮面"], correct: 0 },
-            { q: "「ブンブン」の後に続く言葉は？", a: ["ハローYouTube", "ハローヒカマニ", "グッバイ世界"], correct: 0 },
-            { q: "ヒカマニでよく使われる楽器は？", a: ["ピアノ", "ボイスパーカッション", "ギター"], correct: 1 },
-            { q: "動画の最後で引くのは？", a: ["クジ", "ジャンケン", "おみくじ"], correct: 1 },
-            { q: "最高級の卵といえば？", a: ["輝き", "設営", "究極"], correct: 0 }
-        ]
-    };
-
-    let currentGrade = 10;
-    let currentQuestionIndex = 0;
-    let score = 0;
-    let userName = "";
-
-    // グローバル関数として公開
-    window.startQuiz = function() {
-        userName = document.getElementById('username').value;
-        if(!userName) return alert("名前を入れてください！");
-        
-        currentGrade = parseInt(document.getElementById('grade-select').value);
-        document.getElementById('setup-screen').classList.add('hidden');
-        document.getElementById('quiz-screen').classList.remove('hidden');
-        showQuestion();
-    };
-
-    function showQuestion() {
-        const qData = questions.default[currentQuestionIndex];
-        document.getElementById('current-grade-display').innerText = `${currentGrade}級 挑戦中`;
-        document.getElementById('question-text').innerText = qData.q;
-        document.getElementById('progress').innerText = currentQuestionIndex + 1;
-        
-        const container = document.getElementById('options-container');
-        container.innerHTML = "";
-        qData.a.forEach((opt, idx) => {
-            const btn = document.createElement('div');
-            btn.className = 'quiz-option';
-            btn.innerText = opt;
-            btn.onclick = () => checkAnswer(idx);
-            container.appendChild(btn);
-        });
-    }
-
-    function checkAnswer(idx) {
-        if(idx === questions.default[currentQuestionIndex].correct) score++;
-        currentQuestionIndex++;
-
-        if(currentQuestionIndex < questions.default.length) {
-            showQuestion();
-        } else {
-            showResult();
-        }
-    }
-
-    async function showResult() {
-        document.getElementById('quiz-screen').classList.add('hidden');
-        document.getElementById('result-screen').classList.remove('hidden');
-
-        const total = questions.default.length;
-        const ratio = score / total;
-        let passRatio = 0.6; // 10級〜6級
-
-        if (currentGrade <= 3) passRatio = 0.8; // 2級〜1級 (3以下が1,2)
-        else if (currentGrade <= 5) passRatio = 0.7; // 5級〜3級
-
-        // 正確な判定ロジック
-        if (currentGrade >= 6) passRatio = 0.6;
-        if (currentGrade <= 5 && currentGrade >= 3) passRatio = 0.7;
-        if (currentGrade <= 2) passRatio = 0.8;
-
-        const isPassed = ratio >= passRatio;
-        const resultDisplay = document.getElementById('result-display');
-        
-        if(isPassed) {
-            resultDisplay.innerText = "🎉 合格！！";
-            resultDisplay.style.color = "green";
-            // Firestoreに保存
-            await saveToFirestore();
-        } else {
-            resultDisplay.innerText = "💀 不合格...";
-            resultDisplay.style.color = "red";
-        }
-
-        document.getElementById('result-detail').innerText = 
-            `${total}問中 ${score}問正解 (合格ライン: ${passRatio * 100}%)`;
-    }
-
-    async function saveToFirestore() {
-        try {
-            await addDoc(collection(db, "exam_results"), {
-                name: userName,
-                grade: currentGrade,
-                score: score,
-                timestamp: serverTimestamp()
+        // 背景画像の読み込みと描画
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            if (backgroundImage) {
+                ctx.drawImage(backgroundImage, 0, 0, canvas.width, canvas.height);
+            }
+            stickers.forEach(s => {
+                ctx.drawImage(s.img, s.x, s.y, s.width, s.height);
             });
-            console.log("スコアを保存しました。");
-        } catch (e) {
-            console.error("保存失敗: ", e);
         }
-    }
-</script>
 
+        // 画像アップロード
+        document.getElementById('upload').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                const img = new Image();
+                img.onload = () => {
+                    backgroundImage = img;
+                    // キャンバスサイズを画像に合わせる（最大800x600に制限）
+                    const ratio = Math.min(800 / img.width, 600 / img.height);
+                    canvas.width = img.width * ratio;
+                    canvas.height = img.height * ratio;
+                    draw();
+                };
+                img.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+
+        // ステッカー追加
+        function addSticker(src) {
+            if (!backgroundImage) {
+                alert('まず写真をアップロードしてください！');
+                return;
+            }
+            const img = new Image();
+            img.onload = () => {
+                const size = Math.min(canvas.width, canvas.height) * 0.2; // 初期サイズ
+                stickers.push({
+                    img: img,
+                    x: canvas.width / 2 - size / 2,
+                    y: canvas.height / 2 - size / 2,
+                    width: size,
+                    height: size
+                });
+                draw();
+            };
+            img.src = src;
+        }
+
+        // ドラッグ操作
+        canvas.addEventListener('mousedown', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+
+            // 後ろから順にチェック（最前面を優先）
+            for (let i = stickers.length - 1; i >= 0; i--) {
+                const s = stickers[i];
+                if (mouseX >= s.x && mouseX <= s.x + s.width &&
+                    mouseY >= s.y && mouseY <= s.y + s.height) {
+                    selectedSticker = s;
+                    isDragging = true;
+                    offsetX = mouseX - s.x;
+                    offsetY = mouseY - s.y;
+                    return;
+                }
+            }
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            if (!isDragging || !selectedSticker) return;
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+
+            selectedSticker.x = mouseX - offsetX;
+            selectedSticker.y = mouseY - offsetY;
+            draw();
+        });
+
+        canvas.addEventListener('mouseup', () => {
+            isDragging = false;
+            selectedSticker = null;
+        });
+
+        canvas.addEventListener('mouseleave', () => {
+            isDragging = false;
+            selectedSticker = null;
+        });
+
+        // すべてクリア
+        function clearStickers() {
+            if (confirm('すべてのステッカーを削除しますか？')) {
+                stickers = [];
+                draw();
+            }
+        }
+
+        // ダウンロード
+        function downloadImage() {
+            if (!backgroundImage) {
+                alert('写真をアップロードしてからダウンロードしてください。');
+                return;
+            }
+            const link = document.createElement('a');
+            link.download = 'sticker-edited-image.png';
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+        }
+
+        // 初期描画
+        draw();
+    </script>
 </body>
 </html>
